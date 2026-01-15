@@ -60,7 +60,6 @@
 
         #gameCanvas {
             display: block;
-            background: linear-gradient(to bottom, #87CEEB 0%, #E0F6FF 50%, #90EE90 50%, #228B22 100%);
             width: 100%;
             height: auto;
         }
@@ -200,14 +199,14 @@
     <div class="game-container">
         <div class="game-header">
             <h1>🏍️ 极速摩托</h1>
-            <p>Moto Racer - 体验速度与激情</p>
+            <p>Moto Racer - 在公路上飞驰</p>
         </div>
 
         <div class="game-canvas-wrapper">
-            <canvas id="gameCanvas" width="800" height="500"></canvas>
+            <canvas id="gameCanvas" width="800" height="600"></canvas>
             <div class="game-overlay" id="gameOverlay">
                 <h2>极速摩托</h2>
-                <p>使用键盘方向键控制摩托车</p>
+                <p>使用键盘方向键控制摩托车左右移动</p>
                 <button class="start-btn" id="startBtn">开始游戏</button>
             </div>
         </div>
@@ -218,8 +217,8 @@
                 <div class="value" id="speedDisplay">0 km/h</div>
             </div>
             <div class="stat-box">
-                <div class="label">圈数</div>
-                <div class="value" id="lapDisplay">0 / 3</div>
+                <div class="label">距离</div>
+                <div class="value" id="distanceDisplay">0 m</div>
             </div>
             <div class="stat-box">
                 <div class="label">时间</div>
@@ -236,15 +235,15 @@
                 </div>
                 <div class="control-item">
                     <span class="key">↓</span>
-                    <span>刹车</span>
+                    <span>减速</span>
                 </div>
                 <div class="control-item">
                     <span class="key">←</span>
-                    <span>左转</span>
+                    <span>向左移动</span>
                 </div>
                 <div class="control-item">
                     <span class="key">→</span>
-                    <span>右转</span>
+                    <span>向右移动</span>
                 </div>
             </div>
         </div>
@@ -254,16 +253,14 @@
         // Game Configuration
         const CONFIG = {
             canvasWidth: 800,
-            canvasHeight: 500,
-            trackWidth: 120,
-            maxSpeed: 15,
-            acceleration: 0.15,
+            canvasHeight: 600,
+            roadWidth: 400,
+            maxSpeed: 20,
+            minSpeed: 5,
+            acceleration: 0.1,
             deceleration: 0.05,
-            brakeForce: 0.2,
-            turnSpeed: 0.04,
-            friction: 0.98,
-            totalLaps: 3,
-            offTrackFriction: 0.95
+            lateralSpeed: 6,
+            roadCurveIntensity: 0.3
         };
 
         // Game State
@@ -271,42 +268,33 @@
             canvas: null,
             ctx: null,
             isRunning: false,
-            isPaused: false,
             startTime: 0,
             elapsedTime: 0,
-            animationId: null
+            roadOffset: 0,
+            distance: 0
         };
 
         // Player Motorcycle
         const player = {
-            x: 400,
-            y: 400,
-            width: 30,
-            height: 50,
-            angle: 0,
-            speed: 0,
-            velocityX: 0,
-            velocityY: 0,
-            lap: 0,
-            checkpoints: [false, false, false, false],
-            finished: false
+            x: CONFIG.canvasWidth / 2,
+            y: CONFIG.canvasHeight - 150,
+            width: 40,
+            height: 80,
+            speed: CONFIG.minSpeed,
+            targetX: CONFIG.canvasWidth / 2
         };
 
-        // Track Checkpoints
-        const checkpoints = [
-            { x: 400, y: 50, radius: 80 },
-            { x: 700, y: 250, radius: 80 },
-            { x: 400, y: 450, radius: 80 },
-            { x: 100, y: 250, radius: 80 }
-        ];
+        // Road segments
+        let roadSegments = [];
+        const segmentHeight = 10;
+        const totalSegments = Math.ceil(CONFIG.canvasHeight / segmentHeight) + 5;
 
-        // Track Definition (oval track)
-        const track = {
-            centerX: 400,
-            centerY: 250,
-            radiusX: 350,
-            radiusY: 200
-        };
+        // Scenery objects (buildings, trees, etc.)
+        let sceneryObjects = [];
+
+        // Road curves
+        let roadCurve = 0;
+        let targetCurve = 0;
 
         // Input handling
         const keys = {
@@ -326,8 +314,47 @@
             document.addEventListener('keydown', handleKeyDown);
             document.addEventListener('keyup', handleKeyUp);
 
+            // Initialize road segments
+            initRoad();
+
+            // Initialize scenery
+            initScenery();
+
             // Initial draw
             drawGame();
+        }
+
+        // Initialize road segments
+        function initRoad() {
+            roadSegments = [];
+            for (let i = 0; i < totalSegments; i++) {
+                roadSegments.push({
+                    y: i * segmentHeight,
+                    curve: 0
+                });
+            }
+        }
+
+        // Initialize scenery
+        function initScenery() {
+            sceneryObjects = [];
+            for (let i = 0; i < 20; i++) {
+                addSceneryObject(i * 100 + Math.random() * 50);
+            }
+        }
+
+        // Add scenery object
+        function addSceneryObject(y) {
+            const isLeft = Math.random() > 0.5;
+            const type = Math.random();
+
+            sceneryObjects.push({
+                y: y,
+                x: isLeft ? Math.random() * 150 : CONFIG.canvasWidth - Math.random() * 150,
+                type: type < 0.4 ? 'tree' : (type < 0.7 ? 'building' : 'house'),
+                side: isLeft ? 'left' : 'right',
+                scale: 0.5 + Math.random() * 0.5
+            });
         }
 
         // Start Game
@@ -343,16 +370,15 @@
 
         // Reset Game
         function resetGame() {
-            player.x = 400;
-            player.y = 400;
-            player.angle = 0;
-            player.speed = 0;
-            player.velocityX = 0;
-            player.velocityY = 0;
-            player.lap = 0;
-            player.checkpoints = [false, false, false, false];
-            player.finished = false;
+            player.x = CONFIG.canvasWidth / 2;
+            player.targetX = CONFIG.canvasWidth / 2;
+            player.speed = CONFIG.minSpeed;
+            game.roadOffset = 0;
+            game.distance = 0;
             game.elapsedTime = 0;
+            roadCurve = 0;
+            targetCurve = 0;
+            initScenery();
         }
 
         // Handle Key Down
@@ -421,115 +447,69 @@
             drawGame();
             updateUI();
 
-            game.animationId = requestAnimationFrame(gameLoop);
+            requestAnimationFrame(gameLoop);
         }
 
         // Update Game State
         function update() {
-            if (player.finished) return;
-
-            // Acceleration
+            // Speed control
             if (keys.up) {
-                player.speed += CONFIG.acceleration;
+                player.speed = Math.min(player.speed + CONFIG.acceleration, CONFIG.maxSpeed);
             }
             if (keys.down) {
-                player.speed -= CONFIG.brakeForce;
+                player.speed = Math.max(player.speed - CONFIG.deceleration, CONFIG.minSpeed);
             }
 
-            // Apply friction
-            player.speed *= CONFIG.friction;
-
-            // Clamp speed
-            player.speed = Math.max(-CONFIG.maxSpeed / 2, Math.min(CONFIG.maxSpeed, player.speed));
-
-            // Steering (only when moving)
-            if (Math.abs(player.speed) > 0.5) {
-                if (keys.left) {
-                    player.angle -= CONFIG.turnSpeed * (player.speed / CONFIG.maxSpeed);
-                }
-                if (keys.right) {
-                    player.angle += CONFIG.turnSpeed * (player.speed / CONFIG.maxSpeed);
-                }
+            // Lateral movement
+            if (keys.left) {
+                player.targetX -= CONFIG.lateralSpeed;
+            }
+            if (keys.right) {
+                player.targetX += CONFIG.lateralSpeed;
             }
 
-            // Calculate velocity
-            player.velocityX = Math.sin(player.angle) * player.speed;
-            player.velocityY = -Math.cos(player.angle) * player.speed;
-
-            // Update position
-            player.x += player.velocityX;
-            player.y += player.velocityY;
-
-            // Check if off track
-            const onTrack = isOnTrack(player.x, player.y);
-            if (!onTrack) {
-                player.speed *= CONFIG.offTrackFriction;
+            // Random road curves
+            if (Math.random() < 0.02) {
+                targetCurve = (Math.random() - 0.5) * CONFIG.roadCurveIntensity;
             }
 
-            // Boundary check
-            player.x = Math.max(20, Math.min(CONFIG.canvasWidth - 20, player.x));
-            player.y = Math.max(20, Math.min(CONFIG.canvasHeight - 20, player.y));
+            // Smooth curve transition
+            roadCurve += (targetCurve - roadCurve) * 0.02;
 
-            // Check checkpoints
-            checkCheckpoints();
+            // Apply curve to player position
+            player.targetX += roadCurve * player.speed;
+
+            // Keep player within road bounds
+            const roadLeft = (CONFIG.canvasWidth - CONFIG.roadWidth) / 2 + 50;
+            const roadRight = (CONFIG.canvasWidth + CONFIG.roadWidth) / 2 - 50;
+            player.targetX = Math.max(roadLeft, Math.min(roadRight, player.targetX));
+
+            // Smooth player movement
+            player.x += (player.targetX - player.x) * 0.1;
+
+            // Update road offset (scrolling effect)
+            game.roadOffset += player.speed;
+            game.distance += player.speed * 0.1;
+
+            // Update scenery
+            updateScenery();
 
             // Update time
             game.elapsedTime = Date.now() - game.startTime;
         }
 
-        // Check if on track
-        function isOnTrack(x, y) {
-            const dx = (x - track.centerX) / track.radiusX;
-            const dy = (y - track.centerY) / track.radiusY;
-            const distance = Math.sqrt(dx * dx + dy * dy);
+        // Update scenery positions
+        function updateScenery() {
+            sceneryObjects.forEach(obj => {
+                obj.y += player.speed;
 
-            return distance >= 0.5 && distance <= 0.9;
-        }
-
-        // Check Checkpoints
-        function checkCheckpoints() {
-            checkpoints.forEach((checkpoint, index) => {
-                const dx = player.x - checkpoint.x;
-                const dy = player.y - checkpoint.y;
-                const distance = Math.sqrt(dx * dx + dy * dy);
-
-                if (distance < checkpoint.radius) {
-                    player.checkpoints[index] = true;
-
-                    // Check if all checkpoints passed
-                    if (player.checkpoints.every(cp => cp)) {
-                        player.lap++;
-                        player.checkpoints = [false, false, false, false];
-
-                        if (player.lap >= CONFIG.totalLaps) {
-                            player.finished = true;
-                            showFinishMessage();
-                        }
-                    }
+                // Reset object when it goes off screen
+                if (obj.y > CONFIG.canvasHeight + 100) {
+                    obj.y = -100;
+                    obj.x = obj.side === 'left' ? Math.random() * 150 : CONFIG.canvasWidth - Math.random() * 150;
+                    obj.type = Math.random() < 0.4 ? 'tree' : (Math.random() < 0.7 ? 'building' : 'house');
                 }
             });
-        }
-
-        // Show Finish Message
-        function showFinishMessage() {
-            const overlay = document.getElementById('gameOverlay');
-            overlay.innerHTML = `
-                <h2>🏆 完赛！</h2>
-                <p>总用时: ${formatTime(game.elapsedTime)}</p>
-                <button class="start-btn" onclick="restartGame()">再来一局</button>
-            `;
-            overlay.classList.remove('hidden');
-        }
-
-        // Restart Game
-        function restartGame() {
-            const overlay = document.getElementById('gameOverlay');
-            overlay.innerHTML = `
-                <h2>极速摩托</h2>
-                <p>使用键盘方向键控制摩托车</p>
-                <button class="start-btn" id="startBtn">开始游戏</button>
-            `;
-            document.getElementById('startBtn').addEventListener('click', startGame);
         }
 
         // Draw Game
@@ -539,122 +519,234 @@
             // Clear canvas
             ctx.clearRect(0, 0, CONFIG.canvasWidth, CONFIG.canvasHeight);
 
-            // Draw background
-            const gradient = ctx.createLinearGradient(0, 0, 0, CONFIG.canvasHeight);
-            gradient.addColorStop(0, '#87CEEB');
-            gradient.addColorStop(0.5, '#E0F6FF');
-            gradient.addColorStop(0.5, '#90EE90');
-            gradient.addColorStop(1, '#228B22');
-            ctx.fillStyle = gradient;
+            // Draw sky gradient
+            const skyGradient = ctx.createLinearGradient(0, 0, 0, CONFIG.canvasHeight);
+            skyGradient.addColorStop(0, '#87CEEB');
+            skyGradient.addColorStop(0.6, '#E0F6FF');
+            skyGradient.addColorStop(1, '#98D8AA');
+            ctx.fillStyle = skyGradient;
             ctx.fillRect(0, 0, CONFIG.canvasWidth, CONFIG.canvasHeight);
 
-            // Draw track
-            drawTrack(ctx);
+            // Draw scenery (behind road)
+            drawScenery(ctx, true);
 
-            // Draw checkpoints
-            drawCheckpoints(ctx);
+            // Draw road
+            drawRoad(ctx);
 
-            // Draw player
+            // Draw scenery (in front of road)
+            drawScenery(ctx, false);
+
+            // Draw player motorcycle
             drawPlayer(ctx);
         }
 
-        // Draw Track
-        function drawTrack(ctx) {
-            ctx.save();
+        // Draw road
+        function drawRoad(ctx) {
+            const roadLeft = (CONFIG.canvasWidth - CONFIG.roadWidth) / 2;
+            const roadRight = roadLeft + CONFIG.roadWidth;
 
-            // Outer track boundary
-            ctx.beginPath();
-            ctx.ellipse(track.centerX, track.centerY,
-                       track.radiusX * 0.9, track.radiusY * 0.9,
-                       0, 0, Math.PI * 2);
-            ctx.strokeStyle = '#FF6B6B';
-            ctx.lineWidth = 8;
-            ctx.stroke();
+            // Road surface
+            ctx.fillStyle = '#555';
+            ctx.fillRect(roadLeft, 0, CONFIG.roadWidth, CONFIG.canvasHeight);
 
-            // Inner track boundary
-            ctx.beginPath();
-            ctx.ellipse(track.centerX, track.centerY,
-                       track.radiusX * 0.5, track.radiusY * 0.5,
-                       0, 0, Math.PI * 2);
-            ctx.strokeStyle = '#FF6B6B';
-            ctx.lineWidth = 8;
-            ctx.stroke();
+            // Road edges
+            ctx.fillStyle = '#FF6B6B';
+            ctx.fillRect(roadLeft - 5, 0, 5, CONFIG.canvasHeight);
+            ctx.fillRect(roadRight, 0, 5, CONFIG.canvasHeight);
 
-            // Track surface
-            ctx.beginPath();
-            ctx.ellipse(track.centerX, track.centerY,
-                       track.radiusX * 0.7, track.radiusY * 0.7,
-                       0, 0, Math.PI * 2);
-            ctx.strokeStyle = '#555';
-            ctx.lineWidth = CONFIG.trackWidth;
-            ctx.stroke();
-
-            // Start/Finish line
-            ctx.beginPath();
-            ctx.moveTo(track.centerX, track.centerY - track.radiusY * 0.5);
-            ctx.lineTo(track.centerX, track.centerY - track.radiusY * 0.9);
+            // Road lines
             ctx.strokeStyle = '#FFF';
-            ctx.lineWidth = 4;
-            ctx.setLineDash([10, 10]);
+            ctx.lineWidth = 3;
+            ctx.setLineDash([40, 30]);
+            ctx.lineDashOffset = -game.roadOffset;
+
+            // Center line
+            ctx.beginPath();
+            ctx.moveTo(CONFIG.canvasWidth / 2, 0);
+            ctx.lineTo(CONFIG.canvasWidth / 2, CONFIG.canvasHeight);
             ctx.stroke();
+
             ctx.setLineDash([]);
 
-            ctx.restore();
+            // Lane markers
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([20, 20]);
+            ctx.lineDashOffset = -game.roadOffset;
+
+            // Left lane
+            ctx.beginPath();
+            ctx.moveTo(CONFIG.canvasWidth / 2 - CONFIG.roadWidth / 4, 0);
+            ctx.lineTo(CONFIG.canvasWidth / 2 - CONFIG.roadWidth / 4, CONFIG.canvasHeight);
+            ctx.stroke();
+
+            // Right lane
+            ctx.beginPath();
+            ctx.moveTo(CONFIG.canvasWidth / 2 + CONFIG.roadWidth / 4, 0);
+            ctx.lineTo(CONFIG.canvasWidth / 2 + CONFIG.roadWidth / 4, CONFIG.canvasHeight);
+            ctx.stroke();
+
+            ctx.setLineDash([]);
         }
 
-        // Draw Checkpoints
-        function drawCheckpoints(ctx) {
-            checkpoints.forEach((checkpoint, index) => {
-                ctx.beginPath();
-                ctx.arc(checkpoint.x, checkpoint.y, checkpoint.radius, 0, Math.PI * 2);
-                ctx.fillStyle = `rgba(255, 215, 0, ${player.checkpoints[index] ? 0.3 : 0.1})`;
-                ctx.fill();
-                ctx.strokeStyle = '#FFD700';
-                ctx.lineWidth = 2;
-                ctx.stroke();
+        // Draw scenery
+        function drawScenery(ctx, behind) {
+            sceneryObjects.forEach(obj => {
+                if (obj.y < -50 || obj.y > CONFIG.canvasHeight + 50) return;
 
-                // Checkpoint marker
-                ctx.fillStyle = player.checkpoints[index] ? '#4CAF50' : '#FFD700';
-                ctx.font = 'bold 14px Arial';
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
-                ctx.fillText(`CP${index + 1}`, checkpoint.x, checkpoint.y);
+                const drawBehind = (obj.type === 'building' || obj.type === 'house');
+
+                if (drawBehind !== behind) return;
+
+                ctx.save();
+                ctx.translate(obj.x, obj.y);
+                ctx.scale(obj.scale, obj.scale);
+
+                if (obj.type === 'tree') {
+                    drawTree(ctx);
+                } else if (obj.type === 'building') {
+                    drawBuilding(ctx);
+                } else if (obj.type === 'house') {
+                    drawHouse(ctx);
+                }
+
+                ctx.restore();
             });
         }
 
-        // Draw Player
+        // Draw tree
+        function drawTree(ctx) {
+            // Trunk
+            ctx.fillStyle = '#8B4513';
+            ctx.fillRect(-5, 0, 10, 30);
+
+            // Foliage
+            ctx.fillStyle = '#228B22';
+            ctx.beginPath();
+            ctx.arc(0, -10, 20, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#2E8B2E';
+            ctx.beginPath();
+            ctx.arc(0, -25, 15, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // Draw building
+        function drawBuilding(ctx) {
+            // Building body
+            ctx.fillStyle = '#D3D3D3';
+            ctx.fillRect(-30, -60, 60, 60);
+
+            // Windows
+            ctx.fillStyle = '#87CEEB';
+            for (let i = 0; i < 3; i++) {
+                for (let j = 0; j < 3; j++) {
+                    ctx.fillRect(-25 + i * 18, -55 + j * 18, 12, 12);
+                }
+            }
+        }
+
+        // Draw house
+        function drawHouse(ctx) {
+            // House body
+            ctx.fillStyle = '#F5DEB3';
+            ctx.fillRect(-25, -40, 50, 40);
+
+            // Roof
+            ctx.fillStyle = '#8B0000';
+            ctx.beginPath();
+            ctx.moveTo(-30, -40);
+            ctx.lineTo(0, -60);
+            ctx.lineTo(30, -40);
+            ctx.closePath();
+            ctx.fill();
+
+            // Door
+            ctx.fillStyle = '#8B4513';
+            ctx.fillRect(-8, -20, 16, 20);
+
+            // Window
+            ctx.fillStyle = '#87CEEB';
+            ctx.fillRect(-18, -30, 10, 10);
+            ctx.fillRect(8, -30, 10, 10);
+        }
+
+        // Draw player motorcycle
         function drawPlayer(ctx) {
             ctx.save();
             ctx.translate(player.x, player.y);
-            ctx.rotate(player.angle);
+
+            // Motorcycle shadow
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+            ctx.beginPath();
+            ctx.ellipse(0, 35, 25, 10, 0, 0, Math.PI * 2);
+            ctx.fill();
 
             // Motorcycle body
             ctx.fillStyle = '#2196F3';
-            ctx.fillRect(-player.width / 2, -player.height / 2, player.width, player.height);
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 20, 35, 0, 0, Math.PI * 2);
+            ctx.fill();
 
-            // Motorcycle details
+            // Seat
             ctx.fillStyle = '#1976D2';
-            ctx.fillRect(-player.width / 2 + 5, -player.height / 2 + 10, player.width - 10, player.height - 20);
+            ctx.beginPath();
+            ctx.ellipse(0, -10, 15, 20, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Windshield
+            ctx.fillStyle = 'rgba(135, 206, 235, 0.7)';
+            ctx.beginPath();
+            ctx.moveTo(-12, -25);
+            ctx.lineTo(-8, -40);
+            ctx.lineTo(8, -40);
+            ctx.lineTo(12, -25);
+            ctx.closePath();
+            ctx.fill();
+
+            // Rider body
+            ctx.fillStyle = '#FF5722';
+            ctx.beginPath();
+            ctx.ellipse(0, -30, 12, 18, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Rider head
+            ctx.fillStyle = '#FFC0CB';
+            ctx.beginPath();
+            ctx.arc(0, -45, 10, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Helmet
+            ctx.fillStyle = '#E91E63';
+            ctx.beginPath();
+            ctx.arc(0, -48, 10, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Helmet visor
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+            ctx.beginPath();
+            ctx.ellipse(0, -48, 8, 5, 0, 0, Math.PI * 2);
+            ctx.fill();
 
             // Wheels
             ctx.fillStyle = '#333';
-            ctx.fillRect(-player.width / 2 - 3, -player.height / 2 + 5, 6, 15);
-            ctx.fillRect(-player.width / 2 - 3, player.height / 2 - 20, 6, 15);
-
-            // Rider
-            ctx.fillStyle = '#FF5722';
             ctx.beginPath();
-            ctx.arc(0, -5, 8, 0, Math.PI * 2);
+            ctx.ellipse(-15, 25, 8, 12, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.ellipse(15, 25, 8, 12, 0, 0, Math.PI * 2);
             ctx.fill();
 
             // Speed lines when moving fast
-            if (player.speed > 10) {
-                ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+            if (player.speed > 15) {
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
                 ctx.lineWidth = 2;
-                for (let i = 0; i < 3; i++) {
+                for (let i = 0; i < 5; i++) {
                     ctx.beginPath();
-                    ctx.moveTo(-player.width / 2 - 10 - i * 5, 0);
-                    ctx.lineTo(-player.width / 2 - 20 - i * 5, 0);
+                    ctx.moveTo(-20 + i * 10, -60);
+                    ctx.lineTo(-20 + i * 10, -80 - Math.random() * 20);
                     ctx.stroke();
                 }
             }
@@ -665,11 +757,12 @@
         // Update UI
         function updateUI() {
             // Speed
-            const speedKmh = Math.abs(Math.round(player.speed * 10));
+            const speedKmh = Math.abs(Math.round(player.speed * 8));
             document.getElementById('speedDisplay').textContent = `${speedKmh} km/h`;
 
-            // Laps
-            document.getElementById('lapDisplay').textContent = `${player.lap} / ${CONFIG.totalLaps}`;
+            // Distance
+            const distance = Math.round(game.distance);
+            document.getElementById('distanceDisplay').textContent = `${distance} m`;
 
             // Time
             document.getElementById('timeDisplay').textContent = formatTime(game.elapsedTime);
